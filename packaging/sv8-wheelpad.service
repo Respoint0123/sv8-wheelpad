@@ -1,0 +1,14 @@
+[Unit]
+Description=SV8 WheelPad circular touchpad gesture driver
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/sv8-wheelpad --config %h/.config/sv8-wheelpad/config.toml
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5
+
+[Install]
+WantedBy=default.target
