@@ -141,13 +141,259 @@ struct VirtualSlot {
     virtual_tracking_id: i32,
 }
 
-pub struct UinputTouchpad {
-    device: VirtualDevice,
+/// Pure MT-B batch planner.  Splits any slot replacement (old contact end +
+/// new contact start on the same slot) into two distinct SYN batches so
+/// libinput never reports "touch ended and began in same frame".
+#[derive(Clone, Debug)]
+pub struct TouchEventPlanner {
     active: [Option<VirtualSlot>; VIRTUAL_SLOTS],
     next_tracking_id: i32,
-    buttons: Buttons,
     left: bool,
     right: bool,
+}
+
+impl Default for TouchEventPlanner {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TouchEventPlanner {
+    pub fn new() -> Self {
+        Self {
+            active: [None; VIRTUAL_SLOTS],
+            next_tracking_id: 1,
+            left: false,
+            right: false,
+        }
+    }
+
+    pub fn plan_touch(&mut self, touches: &[VirtualTouch], buttons: Buttons) -> Vec<Vec<InputEvent>> {
+        let mut incoming: [Option<VirtualTouch>; VIRTUAL_SLOTS] = [None; VIRTUAL_SLOTS];
+        for touch in touches {
+            let index = touch.slot as usize;
+            if index < VIRTUAL_SLOTS && incoming[index].is_none() {
+                incoming[index] = Some(*touch);
+            }
+        }
+
+        let mut end_slot = [false; VIRTUAL_SLOTS];
+        let mut needs_split = false;
+        for slot in 0..VIRTUAL_SLOTS {
+            let replace = match (self.active[slot].as_ref(), incoming[slot]) {
+                (Some(_), None) => true,
+                (Some(previous), Some(touch)) => {
+                    previous.physical_tracking_id != touch.tracking_id || touch.bump_tracking_id
+                }
+                (None, _) => false,
+            };
+            end_slot[slot] = replace;
+            if replace && incoming[slot].is_some() {
+                needs_split = true;
+            }
+        }
+
+        let mut batches = Vec::with_capacity(if needs_split { 2 } else { 1 });
+        let mut first = Vec::with_capacity(if needs_split { 16 } else { 64 });
+
+        for (slot, &should_end) in end_slot.iter().enumerate() {
+            if should_end {
+                first.push(InputEvent::new(
+                    EventType::ABSOLUTE,
+                    AbsoluteAxisType::ABS_MT_SLOT.0,
+                    slot as i32,
+                ));
+                first.push(InputEvent::new(
+                    EventType::ABSOLUTE,
+                    AbsoluteAxisType::ABS_MT_TRACKING_ID.0,
+                    -1,
+                ));
+                self.active[slot] = None;
+            }
+        }
+
+        if needs_split {
+            let remaining = self.active.iter().filter(|s| s.is_some()).count();
+            Self::append_tool_keys(&mut first, remaining);
+            self.append_button_changes(&mut first, buttons);
+            self.left = buttons.left;
+            self.right = buttons.right;
+            batches.push(first);
+
+            let mut second = Vec::with_capacity(64);
+            self.append_incoming_and_keys(&mut second, &incoming, buttons);
+            batches.push(second);
+        } else {
+            self.append_incoming_and_keys(&mut first, &incoming, buttons);
+            batches.push(first);
+        }
+
+        batches
+    }
+
+    pub fn plan_synthetic_lift(&mut self, buttons: Buttons) -> Vec<InputEvent> {
+        let mut events = Vec::with_capacity(16);
+        for (slot, state) in self.active.iter_mut().enumerate() {
+            if state.take().is_some() {
+                events.push(InputEvent::new(
+                    EventType::ABSOLUTE,
+                    AbsoluteAxisType::ABS_MT_SLOT.0,
+                    slot as i32,
+                ));
+                events.push(InputEvent::new(
+                    EventType::ABSOLUTE,
+                    AbsoluteAxisType::ABS_MT_TRACKING_ID.0,
+                    -1,
+                ));
+            }
+        }
+        Self::append_tool_keys(&mut events, 0);
+        self.append_button_changes(&mut events, buttons);
+        self.left = buttons.left;
+        self.right = buttons.right;
+        events
+    }
+
+    pub fn plan_buttons(&mut self, buttons: Buttons) -> Vec<InputEvent> {
+        if buttons.left == self.left && buttons.right == self.right {
+            return Vec::new();
+        }
+        let mut events = Vec::with_capacity(4);
+        self.append_button_changes(&mut events, buttons);
+        self.left = buttons.left;
+        self.right = buttons.right;
+        events
+    }
+
+    fn append_incoming_and_keys(
+        &mut self,
+        events: &mut Vec<InputEvent>,
+        incoming: &[Option<VirtualTouch>; VIRTUAL_SLOTS],
+        buttons: Buttons,
+    ) {
+        for (slot, touch) in incoming.iter().enumerate() {
+            let Some(touch) = touch else {
+                continue;
+            };
+            let virtual_tracking_id = match self.active[slot] {
+                Some(existing) => existing.virtual_tracking_id,
+                None => {
+                    let id = self.allocate_tracking_id();
+                    self.active[slot] = Some(VirtualSlot {
+                        physical_tracking_id: touch.tracking_id,
+                        virtual_tracking_id: id,
+                    });
+                    id
+                }
+            };
+
+            events.push(InputEvent::new(
+                EventType::ABSOLUTE,
+                AbsoluteAxisType::ABS_MT_SLOT.0,
+                slot as i32,
+            ));
+            events.push(InputEvent::new(
+                EventType::ABSOLUTE,
+                AbsoluteAxisType::ABS_MT_TRACKING_ID.0,
+                virtual_tracking_id,
+            ));
+            events.push(InputEvent::new(
+                EventType::ABSOLUTE,
+                AbsoluteAxisType::ABS_MT_POSITION_X.0,
+                touch.x,
+            ));
+            events.push(InputEvent::new(
+                EventType::ABSOLUTE,
+                AbsoluteAxisType::ABS_MT_POSITION_Y.0,
+                touch.y,
+            ));
+            events.push(InputEvent::new(
+                EventType::ABSOLUTE,
+                AbsoluteAxisType::ABS_MT_PRESSURE.0,
+                touch.pressure,
+            ));
+            events.push(InputEvent::new(
+                EventType::ABSOLUTE,
+                AbsoluteAxisType::ABS_MT_TOUCH_MAJOR.0,
+                touch.major,
+            ));
+            events.push(InputEvent::new(
+                EventType::ABSOLUTE,
+                AbsoluteAxisType::ABS_MT_TOUCH_MINOR.0,
+                touch.minor,
+            ));
+        }
+
+        let count = incoming.iter().filter(|touch| touch.is_some()).count();
+        if let Some(primary) = incoming.iter().flatten().next() {
+            events.push(InputEvent::new(
+                EventType::ABSOLUTE,
+                AbsoluteAxisType::ABS_X.0,
+                primary.x,
+            ));
+            events.push(InputEvent::new(
+                EventType::ABSOLUTE,
+                AbsoluteAxisType::ABS_Y.0,
+                primary.y,
+            ));
+            events.push(InputEvent::new(
+                EventType::ABSOLUTE,
+                AbsoluteAxisType::ABS_PRESSURE.0,
+                primary.pressure,
+            ));
+        }
+
+        Self::append_tool_keys(events, count);
+        self.append_button_changes(events, buttons);
+        self.left = buttons.left;
+        self.right = buttons.right;
+    }
+
+    fn append_tool_keys(events: &mut Vec<InputEvent>, finger_count: usize) {
+        events.push(InputEvent::new(
+            EventType::KEY,
+            Key::BTN_TOUCH.code(),
+            i32::from(finger_count > 0),
+        ));
+        events.push(InputEvent::new(
+            EventType::KEY,
+            Key::BTN_TOOL_FINGER.code(),
+            i32::from(finger_count == 1),
+        ));
+        events.push(InputEvent::new(
+            EventType::KEY,
+            Key::BTN_TOOL_DOUBLETAP.code(),
+            i32::from(finger_count == 2),
+        ));
+    }
+
+    fn append_button_changes(&self, events: &mut Vec<InputEvent>, buttons: Buttons) {
+        if self.left != buttons.left {
+            events.push(InputEvent::new(
+                EventType::KEY,
+                Key::BTN_LEFT.code(),
+                i32::from(buttons.left),
+            ));
+        }
+        if self.right != buttons.right {
+            events.push(InputEvent::new(
+                EventType::KEY,
+                Key::BTN_RIGHT.code(),
+                i32::from(buttons.right),
+            ));
+        }
+    }
+
+    fn allocate_tracking_id(&mut self) -> i32 {
+        let id = self.next_tracking_id;
+        self.next_tracking_id = if id == i32::MAX { 1 } else { id + 1 };
+        id
+    }
+}
+
+pub struct UinputTouchpad {
+    device: VirtualDevice,
+    planner: TouchEventPlanner,
 }
 
 impl UinputTouchpad {
@@ -224,232 +470,40 @@ impl UinputTouchpad {
 
         Ok(Self {
             device,
-            active: [None; VIRTUAL_SLOTS],
-            next_tracking_id: 1,
-            buttons: Buttons::default(),
-            left: false,
-            right: false,
+            planner: TouchEventPlanner::new(),
         })
     }
 
-    /// Emit a complete clean touch frame.  `touches` must use virtual slots
-    /// 0..=1; extra or duplicate slots are ignored defensively.
+    /// Emit clean touch frame(s).  `touches` must use virtual slots 0..=1;
+    /// extra or duplicate slots are ignored defensively.
     pub fn emit_touch(&mut self, touches: &[VirtualTouch], buttons: Buttons) -> Result<()> {
-        let mut incoming: [Option<VirtualTouch>; VIRTUAL_SLOTS] = [None; VIRTUAL_SLOTS];
-        for touch in touches {
-            let index = touch.slot as usize;
-            if index < VIRTUAL_SLOTS && incoming[index].is_none() {
-                incoming[index] = Some(*touch);
-            }
+        for batch in self.planner.plan_touch(touches, buttons) {
+            self.device
+                .emit(&batch)
+                .map_err(|source| Error::UinputWrite { source })?;
         }
-
-        let mut events = Vec::with_capacity(64);
-
-        // End every slot that disappears or changes physical identity before
-        // starting replacements.  This is the only ordering libinput accepts
-        // without inventing a movement between unrelated contacts.
-        for (slot, state) in self.active.iter_mut().enumerate() {
-            let replace = match (state.as_ref(), incoming[slot]) {
-                (Some(_), None) => true,
-                (Some(previous), Some(touch)) => {
-                    previous.physical_tracking_id != touch.tracking_id
-                        || touch.bump_tracking_id
-                }
-                (None, _) => false,
-            };
-            if replace {
-                events.push(InputEvent::new(
-                    EventType::ABSOLUTE,
-                    AbsoluteAxisType::ABS_MT_SLOT.0,
-                    slot as i32,
-                ));
-                events.push(InputEvent::new(
-                    EventType::ABSOLUTE,
-                    AbsoluteAxisType::ABS_MT_TRACKING_ID.0,
-                    -1,
-                ));
-                *state = None;
-            }
-        }
-
-        for (slot, touch) in incoming.iter().enumerate() {
-            let Some(touch) = touch else {
-                continue;
-            };
-            let needs_new_id = self.active[slot].is_none();
-            let virtual_tracking_id = if needs_new_id {
-                let id = self.allocate_tracking_id();
-                self.active[slot] = Some(VirtualSlot {
-                    physical_tracking_id: touch.tracking_id,
-                    virtual_tracking_id: id,
-                });
-                id
-            } else {
-                self.active[slot]
-                    .expect("slot was checked above")
-                    .virtual_tracking_id
-            };
-
-            events.push(InputEvent::new(
-                EventType::ABSOLUTE,
-                AbsoluteAxisType::ABS_MT_SLOT.0,
-                slot as i32,
-            ));
-            events.push(InputEvent::new(
-                EventType::ABSOLUTE,
-                AbsoluteAxisType::ABS_MT_TRACKING_ID.0,
-                virtual_tracking_id,
-            ));
-            events.push(InputEvent::new(
-                EventType::ABSOLUTE,
-                AbsoluteAxisType::ABS_MT_POSITION_X.0,
-                touch.x,
-            ));
-            events.push(InputEvent::new(
-                EventType::ABSOLUTE,
-                AbsoluteAxisType::ABS_MT_POSITION_Y.0,
-                touch.y,
-            ));
-            events.push(InputEvent::new(
-                EventType::ABSOLUTE,
-                AbsoluteAxisType::ABS_MT_PRESSURE.0,
-                touch.pressure,
-            ));
-            events.push(InputEvent::new(
-                EventType::ABSOLUTE,
-                AbsoluteAxisType::ABS_MT_TOUCH_MAJOR.0,
-                touch.major,
-            ));
-            events.push(InputEvent::new(
-                EventType::ABSOLUTE,
-                AbsoluteAxisType::ABS_MT_TOUCH_MINOR.0,
-                touch.minor,
-            ));
-        }
-
-        let count = incoming.iter().filter(|touch| touch.is_some()).count();
-        if let Some(primary) = incoming.iter().flatten().next() {
-            events.push(InputEvent::new(
-                EventType::ABSOLUTE,
-                AbsoluteAxisType::ABS_X.0,
-                primary.x,
-            ));
-            events.push(InputEvent::new(
-                EventType::ABSOLUTE,
-                AbsoluteAxisType::ABS_Y.0,
-                primary.y,
-            ));
-            events.push(InputEvent::new(
-                EventType::ABSOLUTE,
-                AbsoluteAxisType::ABS_PRESSURE.0,
-                primary.pressure,
-            ));
-        }
-
-        events.push(InputEvent::new(
-            EventType::KEY,
-            Key::BTN_TOUCH.code(),
-            i32::from(count > 0),
-        ));
-        events.push(InputEvent::new(
-            EventType::KEY,
-            Key::BTN_TOOL_FINGER.code(),
-            i32::from(count == 1),
-        ));
-        events.push(InputEvent::new(
-            EventType::KEY,
-            Key::BTN_TOOL_DOUBLETAP.code(),
-            i32::from(count == 2),
-        ));
-        self.append_button_changes(&mut events, buttons);
-
-        self.buttons = buttons;
-        self.left = buttons.left;
-        self.right = buttons.right;
-        self.device
-            .emit(&events)
-            .map_err(|source| Error::UinputWrite { source })
+        Ok(())
     }
 
     /// Lift all virtual contacts immediately.  Used the instant the FSM enters
     /// Scrolling or Dialing, before any further physical motion is consumed:
     /// libinput must never see a frozen touch teleport across the pad.
     pub fn synthetic_lift(&mut self, buttons: Buttons) -> Result<()> {
-        let mut events = Vec::with_capacity(16);
-        for (slot, state) in self.active.iter_mut().enumerate() {
-            if state.take().is_some() {
-                events.push(InputEvent::new(
-                    EventType::ABSOLUTE,
-                    AbsoluteAxisType::ABS_MT_SLOT.0,
-                    slot as i32,
-                ));
-                events.push(InputEvent::new(
-                    EventType::ABSOLUTE,
-                    AbsoluteAxisType::ABS_MT_TRACKING_ID.0,
-                    -1,
-                ));
-            }
-        }
-        events.push(InputEvent::new(
-            EventType::KEY,
-            Key::BTN_TOUCH.code(),
-            0,
-        ));
-        events.push(InputEvent::new(
-            EventType::KEY,
-            Key::BTN_TOOL_FINGER.code(),
-            0,
-        ));
-        events.push(InputEvent::new(
-            EventType::KEY,
-            Key::BTN_TOOL_DOUBLETAP.code(),
-            0,
-        ));
-        self.append_button_changes(&mut events, buttons);
-        self.buttons = buttons;
-        self.left = buttons.left;
-        self.right = buttons.right;
+        let batch = self.planner.plan_synthetic_lift(buttons);
         self.device
-            .emit(&events)
+            .emit(&batch)
             .map_err(|source| Error::UinputWrite { source })
     }
 
     /// Forward physical click state without touching MT state.  Called while
     /// touch motion is suppressed, so a click during a circle is never lost.
     pub fn emit_buttons(&mut self, buttons: Buttons) -> Result<()> {
-        if buttons.left == self.left && buttons.right == self.right {
+        let batch = self.planner.plan_buttons(buttons);
+        if batch.is_empty() {
             return Ok(());
         }
-        let mut events = Vec::with_capacity(4);
-        self.append_button_changes(&mut events, buttons);
-        self.buttons = buttons;
-        self.left = buttons.left;
-        self.right = buttons.right;
         self.device
-            .emit(&events)
+            .emit(&batch)
             .map_err(|source| Error::UinputWrite { source })
-    }
-
-    fn append_button_changes(&mut self, events: &mut Vec<InputEvent>, buttons: Buttons) {
-        if self.left != buttons.left {
-            events.push(InputEvent::new(
-                EventType::KEY,
-                Key::BTN_LEFT.code(),
-                i32::from(buttons.left),
-            ));
-        }
-        if self.right != buttons.right {
-            events.push(InputEvent::new(
-                EventType::KEY,
-                Key::BTN_RIGHT.code(),
-                i32::from(buttons.right),
-            ));
-        }
-    }
-
-    fn allocate_tracking_id(&mut self) -> i32 {
-        let id = self.next_tracking_id;
-        self.next_tracking_id = if id == i32::MAX { 1 } else { id + 1 };
-        id
     }
 }

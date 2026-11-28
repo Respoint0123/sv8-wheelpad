@@ -54,12 +54,16 @@ fn main() {
 
 fn run(args: Args) -> Result<()> {
     let config_path = args.config.clone().unwrap_or_else(Config::default_path);
-    let mut config = Config::load(&config_path)?;
+    let (mut config, from_file) = Config::load_with_source(&config_path)?;
     if let Some(device) = &args.device {
         config.device.path = Some(device.clone());
     }
     init_tracing(&config, args.debug);
-    info!(path = %config_path.display(), "configuration loaded");
+    if from_file {
+        info!(path = %config_path.display(), "configuration loaded");
+    } else {
+        info!(path = %config_path.display(), "config file not found; using built-in defaults");
+    }
     debug!(?config, "effective configuration");
 
     let device_path = match &config.device.path {

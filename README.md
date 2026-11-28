@@ -13,22 +13,18 @@ Requirements: Linux with evdev/uinput, Rust 1.85+, and `libsystemd` for the
 
 ```sh
 cargo build --release
-sudo install -Dm755 target/release/sv8-wheelpad /usr/bin/sv8-wheelpad
+install -Dm755 target/release/sv8-wheelpad ~/.local/bin/sv8-wheelpad
 sudo modprobe uinput
 ```
 
-The process needs read access to the physical touchpad and write access to
-`/dev/uinput`. A common setup is:
+The process needs read/write access to `/dev/uinput`, the physical Synaptics touchpad, and (optionally, for `dial` modifier detection) the built-in keyboard, plus udev integration metadata for the virtual touchpad. Install the bundled udev rules:
 
 ```sh
-sudo usermod -aG input "$USER"
-# Optional, if /dev/uinput is not already group-writable:
-# /etc/udev/rules.d/60-sv8-wheelpad.rules
-# KERNEL=="uinput", GROUP="input", MODE="0660"
+sudo install -Dm644 packaging/70-sv8-wheelpad.rules /etc/udev/rules.d/70-sv8-wheelpad.rules
+sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
-Log out and back in after changing group membership. The device is found by
-the configured name substring; use `--device /dev/input/eventN` to override it.
+If you prefer IPC-only mode switching without granting read access to the keyboard, comment out the `AT Translated Set 2 keyboard` rule in `packaging/70-sv8-wheelpad.rules`. The touchpad is found by the configured name substring; use `--device /dev/input/eventN` to override it.
 
 ## Run
 

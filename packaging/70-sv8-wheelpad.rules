@@ -1,0 +1,22 @@
+# sv8-wheelpad udev rules
+#
+# Install to /etc/udev/rules.d/70-sv8-wheelpad.rules and reload:
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+
+# Grant the active local user access to the physical Synaptics touchpad and /dev/uinput.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Synaptics*", \
+    MODE="0660", GROUP="input", TAG+="uaccess"
+
+KERNEL=="uinput", MODE="0660", GROUP="input", \
+    TAG+="uaccess", OPTIONS+="static_node=uinput"
+
+# Mark the sv8-wheelpad virtual touchpad as internal so lid/disable policies apply.
+ACTION=="add|change", SUBSYSTEM=="input", KERNEL=="event*", \
+    ATTRS{id/vendor}=="6c6e", ATTRS{id/product}=="7470", \
+    ENV{ID_INPUT_TOUCHPAD_INTEGRATION}="internal"
+
+# Grant the active local user read access to the built-in keyboard for Dial-mode
+# modifier detection (e.g. Super+Alt). Comment out this rule if you prefer
+# IPC-only mode switching without granting keyboard evdev access.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="AT Translated Set 2 keyboard", \
+    MODE="0660", GROUP="input", TAG+="uaccess"

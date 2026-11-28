@@ -174,12 +174,19 @@ impl Config {
     /// is an error: silently replacing a user's broken config is worse than
     /// refusing to start.
     pub fn load(path: &Path) -> Result<Self> {
+        let (config, _) = Self::load_with_source(path)?;
+        Ok(config)
+    }
+
+    /// Like [`Self::load`], also returning `true` when loaded from an existing
+    /// file and `false` when falling back to defaults because the file is absent.
+    pub fn load_with_source(path: &Path) -> Result<(Self, bool)> {
         let text = match fs::read_to_string(path) {
             Ok(text) => text,
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
                 let config = Self::default();
                 config.validate()?;
-                return Ok(config);
+                return Ok((config, false));
             }
             Err(source) => {
                 return Err(Error::ConfigIo {
@@ -194,7 +201,7 @@ impl Config {
             source,
         })?;
         config.validate()?;
-        Ok(config)
+        Ok((config, true))
     }
 
     pub fn validate(&self) -> Result<()> {
