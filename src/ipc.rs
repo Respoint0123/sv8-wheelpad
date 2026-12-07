@@ -65,7 +65,10 @@ pub struct IpcServer {
 
 impl IpcServer {
     pub fn bind(path: &Path) -> Result<Self> {
-        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
             std::fs::create_dir_all(parent).map_err(|source| Error::Ipc {
                 path: path.to_path_buf(),
                 source,
@@ -86,10 +89,12 @@ impl IpcServer {
             path: path.to_path_buf(),
             source,
         })?;
-        listener.set_nonblocking(true).map_err(|source| Error::Ipc {
-            path: path.to_path_buf(),
-            source,
-        })?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|source| Error::Ipc {
+                path: path.to_path_buf(),
+                source,
+            })?;
 
         Ok(Self {
             listener,

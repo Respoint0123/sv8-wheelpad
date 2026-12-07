@@ -468,8 +468,6 @@ impl Fsm {
             if self.is_gesture() {
                 self.finish_gesture(frame.ts_ms, frame, mods, &mut out);
                 self.state = FsmState::Debounce;
-            } else if self.state == FsmState::Debounce {
-                self.state = FsmState::Idle;
             } else {
                 self.state = FsmState::Idle;
             }
@@ -677,12 +675,7 @@ impl Fsm {
     /// Force the machine back to Idle (watchdog path).  An in-flight gesture
     /// always gets a final telemetry event so clients never see a dangling
     /// `gesture_start`.
-    pub fn force_idle(
-        &mut self,
-        ts_ms: u64,
-        fingers: u8,
-        mods: ModifierFlags,
-    ) -> FsmOutput {
+    pub fn force_idle(&mut self, ts_ms: u64, fingers: u8, mods: ModifierFlags) -> FsmOutput {
         let mut out = FsmOutput::default();
         if self.is_gesture() {
             self.push_end_event(ts_ms, self.state, fingers, mods, &mut out);
@@ -958,8 +951,7 @@ pub fn quadrant(theta_rad: f64) -> Quadrant {
 }
 
 fn polar_angle(config: &FsmConfig, sample: TouchSample) -> f64 {
-    ((sample.y - config.center_y) as f64)
-        .atan2((sample.x - config.center_x) as f64)
+    ((sample.y - config.center_y) as f64).atan2((sample.x - config.center_x) as f64)
 }
 
 fn radius_mm(config: &FsmConfig, sample: TouchSample) -> f64 {

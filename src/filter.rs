@@ -146,13 +146,7 @@ pub struct TouchFilter {
 }
 
 impl TouchFilter {
-    pub fn new(
-        settings: FilterSettings,
-        min_x: i32,
-        max_x: i32,
-        min_y: i32,
-        max_y: i32,
-    ) -> Self {
+    pub fn new(settings: FilterSettings, min_x: i32, max_x: i32, min_y: i32, max_y: i32) -> Self {
         Self {
             settings,
             min_x,
@@ -243,8 +237,22 @@ impl TouchFilter {
             let (x0, x1) = rigid_pair(cx, lock.dx, self.min_x, self.max_x);
             let (y0, y1) = rigid_pair(cy, lock.dy, self.min_y, self.max_y);
 
-            output.push(virtual_touch(0, candidates[0].0, candidates[0].1, x0, y0, false));
-            output.push(virtual_touch(1, candidates[1].0, candidates[1].1, x1, y1, false));
+            output.push(virtual_touch(
+                0,
+                candidates[0].0,
+                candidates[0].1,
+                x0,
+                y0,
+                false,
+            ));
+            output.push(virtual_touch(
+                1,
+                candidates[1].0,
+                candidates[1].1,
+                x1,
+                y1,
+                false,
+            ));
         } else {
             if had_pair.is_some() && candidates.len() == 1 && self.settings.disable_pinch {
                 // The surviving finger may be at a different place than the
@@ -286,10 +294,7 @@ impl TouchFilter {
     }
 
     fn at_boundary(&self, slot: &Slot) -> bool {
-        slot.x == self.min_x
-            || slot.x == self.max_x
-            || slot.y == self.min_y
-            || slot.y == self.max_y
+        slot.x == self.min_x || slot.x == self.max_x || slot.y == self.min_y || slot.y == self.max_y
     }
 }
 

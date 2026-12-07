@@ -5,6 +5,7 @@ edition = "2021"
 rust-version = "1.85"
 description = "Userland driver for the Panasonic Let's Note CF-SV8 circular touchpad"
 license = "MIT"
+repository = "https://github.com/Respoint0123/sv8-wheelpad"
 readme = "README.md"
 keywords = ["touchpad", "uinput", "letsnote", "wheelpad", "scroll"]
 categories = ["hardware-support", "command-line-utilities"]

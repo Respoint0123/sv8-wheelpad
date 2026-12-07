@@ -15,8 +15,8 @@ use crate::error::{Error, Result};
 use crate::filter::{Buttons, PhysicalFrame, Slot, MAX_MT_SLOTS};
 use crate::fsm::ModifierFlags;
 
-pub use crate::filter::{Buttons as PhysicalButtons, PhysicalFrame as Frame};
 pub use crate::filter::MAX_MT_SLOTS as MAX_SLOTS;
+pub use crate::filter::{Buttons as PhysicalButtons, PhysicalFrame as Frame};
 
 const TOUCHPAD_EXCLUSIONS: [&str; 2] = ["(sv8-wheelpad)", "(letsnote-wheelpad)"];
 
@@ -102,7 +102,10 @@ impl InputDevice {
             let Some(name) = device.name() else {
                 continue;
             };
-            if TOUCHPAD_EXCLUSIONS.iter().any(|suffix| name.contains(suffix)) {
+            if TOUCHPAD_EXCLUSIONS
+                .iter()
+                .any(|suffix| name.contains(suffix))
+            {
                 continue;
             }
             if name.contains(name_substring) {
@@ -126,9 +129,7 @@ impl InputDevice {
     }
 
     pub fn grab(&mut self) -> Result<()> {
-        self.device
-            .grab()
-            .map_err(|source| Error::Grab { source })
+        self.device.grab().map_err(|source| Error::Grab { source })
     }
 
     pub fn as_raw_fd(&self) -> RawFd {
@@ -235,7 +236,10 @@ impl ModifierTracker {
     pub fn open(name_substring: &str) -> Result<Option<Self>> {
         let mut candidate = None;
         for (path, device) in evdev::enumerate() {
-            if device.name().is_some_and(|name| name.contains(name_substring)) {
+            if device
+                .name()
+                .is_some_and(|name| name.contains(name_substring))
+            {
                 candidate = Some(path);
                 break;
             }

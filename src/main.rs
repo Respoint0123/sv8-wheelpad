@@ -485,11 +485,7 @@ fn install_signal_handlers() -> Result<()> {
         STOP.store(true, Ordering::Relaxed);
     }
 
-    let action = SigAction::new(
-        SigHandler::Handler(stop),
-        SaFlags::empty(),
-        SigSet::empty(),
-    );
+    let action = SigAction::new(SigHandler::Handler(stop), SaFlags::empty(), SigSet::empty());
     unsafe {
         sigaction(Signal::SIGTERM, &action).map_err(|source| Error::Signal { source })?;
         sigaction(Signal::SIGINT, &action).map_err(|source| Error::Signal { source })?;

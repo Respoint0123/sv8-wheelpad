@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub device: Device,
@@ -77,20 +77,6 @@ pub struct Ipc {
 #[serde(default, deny_unknown_fields)]
 pub struct Log {
     pub level: String,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            device: Device::default(),
-            filter: FilterConfig::default(),
-            zones: Zones::default(),
-            scroll: Scroll::default(),
-            dial: Dial::default(),
-            ipc: Ipc::default(),
-            log: Log::default(),
-        }
-    }
 }
 
 impl Default for Device {
@@ -290,16 +276,18 @@ impl Config {
             ));
         }
         if self.log.level.trim().is_empty() {
-            return Err(Error::range("log.level", "empty", "non-empty tracing level"));
+            return Err(Error::range(
+                "log.level",
+                "empty",
+                "non-empty tracing level",
+            ));
         }
         Ok(())
     }
 
     pub fn default_path() -> PathBuf {
         if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-            return PathBuf::from(dir)
-                .join("sv8-wheelpad")
-                .join("config.toml");
+            return PathBuf::from(dir).join("sv8-wheelpad").join("config.toml");
         }
         PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| ".".into()))
             .join(".config")

@@ -50,7 +50,9 @@ impl EventMessage {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
-    SetMode { mode: ModeOverride },
+    SetMode {
+        mode: ModeOverride,
+    },
     SetConfig {
         #[serde(default)]
         sensitivity: Option<i32>,

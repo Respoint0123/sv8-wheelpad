@@ -168,7 +168,11 @@ impl TouchEventPlanner {
         }
     }
 
-    pub fn plan_touch(&mut self, touches: &[VirtualTouch], buttons: Buttons) -> Vec<Vec<InputEvent>> {
+    pub fn plan_touch(
+        &mut self,
+        touches: &[VirtualTouch],
+        buttons: Buttons,
+    ) -> Vec<Vec<InputEvent>> {
         let mut incoming: [Option<VirtualTouch>; VIRTUAL_SLOTS] = [None; VIRTUAL_SLOTS];
         for touch in touches {
             let index = touch.slot as usize;
