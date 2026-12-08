@@ -1,0 +1,65 @@
+# sv8-wheelpad 示例配置（以下均为二进制内建默认值）
+# 复制到 ~/.config/sv8-wheelpad/config.toml 按需修改：
+#   cp packaging/config.example.toml ~/.config/sv8-wheelpad/config.toml
+# 未知键或越界值会导致启动失败；修改后执行：
+#   systemctl --user restart sv8-wheelpad
+
+[device]
+# 物理触控板名称子串（用于自动匹配 evdev 设备）
+name = "Synaptics TM3136-020"
+# 可选：显式固定 evdev 设备路径；留空时按名称自动匹配，拔插或休眠唤醒后可重新定位
+# path = "/dev/input/event7"
+# 内置键盘名称子串（只读监听修饰键以支持 Dial 模式；注释或留空可禁用）
+keyboard_name = "AT Translated Set 2 keyboard"
+
+[filter]
+# 掌压阈值：压力 >= 此值的触点判为手掌并锁存（0 表示禁用）
+palm_pressure = 120
+# 掌宽阈值：接触长轴 >= 此值的触点判为手掌并锁存（0 表示禁用）
+palm_major = 12
+# 边界首帧抑制：防止刚接触边缘时首帧跳变
+boundary_guard = true
+# 禁用双指捏合缩放：双指时锁定相对偏移刚体平移
+disable_pinch = true
+# 虚拟触控板最大槽位数，上限固定为 2
+max_fingers = 2
+
+[zones]
+# 外环触发半径起点（mm）：中心圆内只做指针移动，不触发滚动/转盘
+outer_ring_min_mm = 10.0
+# 硬件未上报分辨率时的回退值（units/mm）
+resolution_per_mm = 20.0
+# 是否限制滚动手势的起始角度弧段
+start_arc_enable = false
+start_arc_min_deg = 45.0
+start_arc_max_deg = 135.0
+
+[scroll]
+enable = true
+# true = 自然滚动
+reverse_vertical = false
+horizontal_enable = false
+reverse_horizontal = false
+# 滚动灵敏度：-2..=2
+sensitivity = -1
+# 水平滚动扇区起止角（0..=15，单位 π/8）
+horizontal_start = 2
+horizontal_end = 6
+
+[dial]
+# 外环转盘模式：按住 modifiers 时将旋转映射为离散刻度事件
+enable = true
+modifiers = ["super", "alt"]
+# 每格刻度角度（> 0）
+detent_deg = 15.0
+# true 时转盘刻度同时发射垂直滚轮事件
+emit_wheel = false
+
+[ipc]
+enable = true
+# 省略时依次使用 $XDG_RUNTIME_DIR/sv8-wheelpad.sock 或 $TMPDIR/sv8-wheelpad-$UID.sock
+# socket_path = "/run/user/1000/sv8-wheelpad.sock"
+
+[log]
+# trace | debug | info | warn | error
+level = "info"

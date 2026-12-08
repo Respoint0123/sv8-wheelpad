@@ -1,5 +1,7 @@
 # sv8-wheelpad
 
+**简体中文** | [English](README.en.md)
+
 面向 **Panasonic Let's Note CF-SV8**（`Synaptics TM3136-020`）圆形触控板的 Linux 用户态驱动守护进程。通过 `EVIOCGRAB` 独占物理触控板，经过滤与状态机处理后，经 `/dev/uinput` 重建干净的 2-slot MT-B 虚拟触控板和虚拟滚轮，并通过 Unix Socket JSONL 接口对外提供模式切换与实时手势遥测。
 
 > 本项目以 CF-SV8 自用开发为主。其他 Let's Note 机型可在配置文件中修改 `device.name`（或通过 `--device` 指定设备路径）自行尝试，不保证开箱即用适配。
@@ -13,7 +15,7 @@
   - **禁用双指捏合（`disable_pinch`）**：双指接触时通过 `PairLock` 保持两指相对偏移刚体平移，避免误触缩放；双指抬起剩单指时分配新虚拟 `tracking_id` 防止光标瞬移。
   - **手指数上限**：`max_fingers` 上限为 `2`，丢弃第 3 指及更多触点。
 - **干净的 2-slot MT-B 虚拟触控板重建**：
-  - 仅暴露 2 个 MT slot（`0..=1`）与单/双指工具键（`BTN_TOOL_FINGER`、`BTN_TOOL_DOUBLETAP`），同时过滤 `INPUT_PROP_SEMI_MT`。
+  - 仅暴露 2 个 MT slot（`0..=1`）与单/双指工具键（`BTN_TOOL_FINGER`、`BTN_TOOL_DOUBLETAP`），同时过滤 `INPUT_PROP_SEMI_MT`。**因防误触策略刻意不暴露 `BTN_TOOL_TRIPLETAP` 及第 3 槽位，因此不支持系统级三指/四指触控板手势（此为刻意设计，非 Bug）。**
   - 同帧槽位替换时自动拆分为两个独立 `SYN_REPORT` 批次，避免 libinput 报告同帧结束并开始触点。
   - 进入 `Scrolling` / `Dialing` 状态瞬间发送合成抬指（`synthetic_lift`）冻结光标，并在手势期间保留物理左右键状态。
   - 支持 `SYN_DROPPED` 状态重置与 5 秒无包 Watchdog 保护。
@@ -79,9 +81,10 @@ sv8-wheelpad --debug
 ```
 
 - 默认配置路径：`$XDG_CONFIG_HOME/sv8-wheelpad/config.toml`，未设置则回退到 `~/.config/sv8-wheelpad/config.toml`。
+- 可直接复制示例配置按需修改：`install -Dm644 packaging/config.example.toml ~/.config/sv8-wheelpad/config.toml`。
 - 配置文件不存在时自动使用内建默认值；存在但语法错误、包含未知字段或数值越界时会直接报错并拒绝启动。
 
-以下为全部内建默认值：
+以下为全部内建默认值（与 [packaging/config.example.toml](packaging/config.example.toml) 一致）：
 
 ```toml
 [device]
@@ -168,6 +171,16 @@ level = "info"
 ```sh
 socat - UNIX-CONNECT:"$XDG_RUNTIME_DIR/sv8-wheelpad.sock"
 {"cmd":"status"}
+```
+
+### Dial 消费端示例脚本
+
+仓库提供零第三方依赖的 Python 示例脚本 [examples/dial-niri.py](examples/dial-niri.py)，可直接监听 `detent: ±1` 事件并绑定到窗口切换或音量调节：
+
+```sh
+python3 examples/dial-niri.py --action print   # 打印实时刻度事件
+python3 examples/dial-niri.py --action niri    # 映射到 niri 左右切列
+python3 examples/dial-niri.py --action volume  # 映射到 wpctl 调节系统音量
 ```
 
 ## 测试
